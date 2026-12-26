@@ -8,7 +8,7 @@ import { GridView } from './ui/grid.js';
 import { Choice, Icon, IconButton, copyText } from './ui/parts.js';
 import { Result } from './ui/result.js';
 import { Sample, Structure } from './ui/side.js';
-import { Lesson } from './ui/lesson.js';
+import { Lesson, Lessons } from './ui/lesson.js';
 
 const { state } = store;
 
@@ -19,6 +19,7 @@ async function openPicture(file) {
   let found;
   try { found = await codeFromPicture(file); } catch { return store.notify('imageBad'); }
   if (!found) return store.notify('imageNone');
+  store.openEditor();
   store.replaceGrid(found.version, found.cells);
   store.notify('imageDone');
 }
@@ -96,12 +97,18 @@ function Board() {
   </div>`;
 }
 
+const onList = () => state.mode === 'learn' && state.lesson === null;
+
 function Header() {
   return html`<header>
     <h1>${t('title')}</h1>
-    <label><span>${t('size')}</span><select value=${state.version} onChange=${(e) => store.chooseSize(+e.target.value)}>
+    <nav>
+      <a href="#" aria-current=${state.mode === 'edit' ? 'page' : undefined}>${t('tabEdit')}</a>
+      <a href="#learn" aria-current=${state.mode === 'learn' ? 'page' : undefined}>${t('tabLearn')}</a>
+    </nav>
+    ${!onList() && html`<label><span>${t('size')}</span><select value=${state.version} onChange=${(e) => store.chooseSize(+e.target.value)}>
       ${Array.from({ length: MAX_VERSION }, (_, i) => html`<option key=${i} value=${i + 1}>${sizeOf(i + 1)}×${sizeOf(i + 1)}</option>`)}
-    </select></label>
+    </select></label>`}
     <label><span>${t('language')}</span><select value=${state.lang} onChange=${(e) => store.chooseLanguage(e.target.value)}>
       ${Object.entries(LANGUAGES).map(([code, name]) => html`<option key=${code} value=${code} lang=${code}>${name}</option>`)}
     </select></label>
@@ -128,7 +135,7 @@ function App() {
     const picture = (list) => [...(list ?? [])].find((f) => f.type.startsWith('image/'));
     const events = {
       keydown: (e) => {
-        if (!(e.ctrlKey || e.metaKey) || typing()) return;
+        if (!(e.ctrlKey || e.metaKey) || typing() || onList()) return;
         const back = e.code === 'KeyZ' && !e.shiftKey, forth = (e.code === 'KeyZ' && e.shiftKey) || (e.code === 'KeyY' && e.ctrlKey);
         if (back || forth) { e.preventDefault(); (back ? store.undo : store.redo)(); }
       },
@@ -148,17 +155,17 @@ function App() {
   }, []);
   const inLesson = state.lesson !== null;
   return html`<${Header} />
-    <main class=${inLesson ? 'in-lesson' : ''}>
+    ${onList() ? html`<main class="all-lessons"><${Lessons} /></main>` : html`<main class=${inLesson ? 'in-lesson' : ''}>
       <div class="work"><${Board} /><${Result} /></div>
       <aside>
         ${inLesson ? html`<${Lesson} />` : html`
           <${Sample} />
           <${Structure} />
-          <section class="block"><p>${t('lessonIntro')}</p><button type="button" onClick=${() => store.openLesson(0)}>${t('lessonOpen')}</button></section>`}
+          <section class="block"><p>${t('lessonIntro')}</p><button type="button" onClick=${store.openLessons}>${t('lessonOpen')}</button></section>`}
         ${inLesson && html`<${Structure} />`}
         <footer><p>${t('privacy')}</p></footer>
       </aside>
-    </main>
+    </main>`}
     <${Notice} />
     ${drop && html`<div class="drop">${t('dropHere')}</div>`}`;
 }

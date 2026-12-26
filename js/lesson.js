@@ -32,3 +32,18 @@ export function stepGoal(sample, index) {
   }
   return { id, target, focus, known, count };
 }
+
+// Lessons open in any order, so the grid may lack what the lessons before this one draw.
+// Returns the grid with those cells filled in, or null when they are all in place.
+export function withEarlier(before, goal, cells) {
+  if (!before || goal.id === 'check') return null;
+  let ready = true;
+  const next = cells.slice();
+  for (let i = 0; i < cells.length; i++) {
+    if (!before.known[i]) continue;
+    next[i] = before.target[i];
+    // The mask lesson repaints cells of the lesson before it: either look is right.
+    if (cells[i] !== before.target[i] && cells[i] !== goal.target[i]) ready = false;
+  }
+  return ready ? null : next;
+}

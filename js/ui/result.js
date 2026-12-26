@@ -32,7 +32,7 @@ export function Result() {
   const link = r.ok && webLink(r.text);
   return html`<section class="result ${kind}" aria-label=${t('resultTitle')}>
     <p class="status" role="status"><${Icon} name=${idle ? 'draw' : kind} />${t({ idle: 'stStart', no: 'stNo', ok: 'stReads', warn: 'stWarn' }[kind])}</p>
-    ${idle && html`<p>${t('startHint')}</p>`}
+    ${idle && state.mode === 'edit' && html`<p>${t('startHint')}</p>`}
     ${r.ok && html`<output class="text" dir="auto">${r.text}</output>
       <div class="row">
         <${CopyButton} key=${r.text} text=${r.text} label=${t('copy')} />

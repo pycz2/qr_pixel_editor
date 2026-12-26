@@ -5,7 +5,7 @@ import { layout } from '../qr/layout.js';
 import { EXP, generator, remainder } from '../qr/gf.js';
 import { STEPS } from '../lesson.js';
 import * as store from '../store.js';
-import { Depth } from './parts.js';
+import { Depth, Icon } from './parts.js';
 import { SampleSettings, SampleText } from './side.js';
 
 const { state } = store;
@@ -75,6 +75,27 @@ function Work({ id, sample, depth }) {
   return lines ? html`<${Formula} lines=${lines} />` : null;
 }
 
+export function Lessons() {
+  const { done } = state, heading = useRef();
+  const next = STEPS.findIndex((id) => !done.includes(id));
+  useEffect(() => { scrollTo(0, 0); heading.current.focus({ preventScroll: true }); }, []);
+  return html`<section class="lessons">
+    <h2 tabindex="-1" ref=${heading}>${t('lessonOpen')}</h2>
+    <p>${t('lessonIntro')}</p>
+    ${done.length > 0 && html`<div class="progress"><p>${t('lessonsDone', { n: done.length, m: STEPS.length })}</p>
+      <progress max=${STEPS.length} value=${done.length} aria-label=${t('lessonsDone', { n: done.length, m: STEPS.length })}></progress></div>`}
+    <div class="row">
+      ${next >= 0 && html`<button type="button" class="main" onClick=${() => store.openLesson(next)}>${done.length ? t('lessonsGo', { t: t(`steps.${STEPS[next]}.t`) }) : t('lessonsStart')}</button>`}
+      ${done.length > 0 && html`<button type="button" onClick=${store.restartLessons}>${t('lessonsAgain')}</button>`}
+    </div>
+    <ol>${STEPS.map((id, i) => html`<li key=${id}><a href=${store.lessonLink(i)}>
+      <span class="number">${i + 1}</span><span>${t(`steps.${id}.t`)}</span>
+      ${done.includes(id) && html`<span class="passed"><${Icon} name="ok" />${t('lessonDone')}</span>`}
+    </a></li>`)}</ol>
+    <footer><p>${t('privacy')}</p></footer>
+  </section>`;
+}
+
 export function Lesson() {
   const { sample, goal, lesson, depth, cells, version, level } = state;
   const id = STEPS[lesson], heading = useRef();
@@ -92,35 +113,33 @@ export function Lesson() {
       blocks: plan.count, per: plan.ec, fix: plan.fixable, half: Math.floor(plan.ec / 2), rem: lay.order.length - 8 * plan.total, cells: lay.order.length,
       k: sample.mask, bits: id === 'version' ? sample.versionInfo && bin(sample.versionInfo.bits, 18) : bin(sample.format.bits, 15),
     };
-    const absent = (id === 'align' && version === 1) || (id === 'version' && version < 7);
+    const larger = id === 'align' ? 2 : id === 'version' ? 7 : 1, absent = version < larger;
+    const largerSize = `${sizeOf(larger)}×${sizeOf(larger)}`, earlier = absent ? null : store.missingEarlier();
     let left = 0, extra = 0;
     for (let i = 0; i < cells.length; i++) if (goal.focus[i] && cells[i] !== goal.target[i]) cells[i] ? extra++ : left++;
     body = html`
       <p>${t(`steps.${id}.a`, args)}</p>
-      ${absent ? html`<p class="note">${t(`steps.${id}.none`)}</p>` : html`
+      ${absent ? html`<p class="note">${t(`steps.${id}.none`)}</p>
+        <button type="button" onClick=${() => store.chooseSize(larger)}>${t('useSize', { size: largerSize })}</button>` : html`
         ${depth > 1 && html`<p>${t(`steps.${id}.b`, args)}</p>`}
         ${depth > 2 && html`<p>${t(`steps.${id}.c`, args)}</p>`}
         <${Work} id=${id} sample=${sample} depth=${depth} />`}
       ${id === 'size' && html`<button type="button" onClick=${store.clearAll}>${t('startClean')}</button>`}
+      ${earlier && html`<p class="note">${t('earlier')}</p><button type="button" onClick=${() => store.replaceGrid(version, earlier)}>${t('drawEarlier')}</button>`}
       ${!absent && html`<p class="step-state ${goal.count && !left && !extra ? 'good' : ''}" role="status">${!goal.count ? t('stepNothing') : left || extra ? t('stepLeft', { n: left, m: extra }) : t('stepDone')}</p>`}
       ${goal.count > 0 && (left > 0 || extra > 0) && html`<button type="button" onClick=${store.drawStep}>${t('drawStep')}</button>`}`;
   }
   return html`<section class="block lesson">
     <div class="row spread"><span class="quiet">${t('lessonStep', { i: lesson + 1, n: STEPS.length })}</span>
-      <button type="button" class="link" onClick=${() => store.set({ lesson: null })}>${t('lessonClose')}</button></div>
+      <a href="#learn">${t('lessonSteps')}</a></div>
     <progress max=${STEPS.length} value=${lesson + 1} aria-label=${t('lessonStep', { i: lesson + 1, n: STEPS.length })}></progress>
     <h2 tabindex="-1" ref=${heading}>${t(`steps.${id}.t`)}</h2>
     <${Depth} />
     ${(lesson === 0 || !sample) && html`<${SampleText} label=${t('lessonText')} /><${SampleSettings} />`}
     ${body}
     <div class="row steps-nav">
-      <button type="button" disabled=${lesson === 0} onClick=${() => store.goStep(lesson - 1)}>${t('back')}</button>
-      ${lesson < STEPS.length - 1
-        ? html`<button type="button" class="main" onClick=${() => store.goStep(lesson + 1)}>${t('next')}</button>`
-        : html`<button type="button" class="main" onClick=${() => store.set({ lesson: null })}>${t('lessonClose')}</button>`}
+      <button type="button" disabled=${lesson === 0} onClick=${() => store.openLesson(lesson - 1)}>${t('back')}</button>
+      <button type="button" class="main" onClick=${store.finishLesson}>${t(lesson < STEPS.length - 1 ? 'next' : 'lessonClose')}</button>
     </div>
-    <details><summary>${t('lessonSteps')}</summary><ol class="all-steps">
-      ${STEPS.map((s, i) => html`<li key=${s}><button type="button" class="link" aria-current=${i === lesson ? 'step' : undefined} onClick=${() => store.goStep(i)}>${t(`steps.${s}.t`)}</button></li>`)}
-    </ol></details>
   </section>`;
 }

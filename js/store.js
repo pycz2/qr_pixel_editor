@@ -3,7 +3,7 @@ import { decode } from './qr/decode.js';
 import { encode, fits, smallestVersion } from './qr/encode.js';
 import { layout } from './qr/layout.js';
 import { pack, unpack } from './pack.js';
-import { STEPS, stepGoal } from './lesson.js';
+import { STEPS, stepGoal, withEarlier } from './lesson.js';
 import { detectLanguage, setLanguage } from './i18n/index.js';
 import { cameraReads } from './image.js';
 
@@ -13,17 +13,28 @@ const listeners = new Set();
 let saveTimer = 0, cameraTimer = 0, noticeTimer = 0;
 
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } })();
-const saved = unpack(prefs.grid);
+const oneOf = (list, value, other) => (list.includes(value) ? value : other);
+
+// The editor and the lessons each have a drawing, a text and a history of their own.
+function place(from, version, cells, text) {
+  const grid = unpack(from?.grid);
+  return {
+    version: grid?.version ?? version,
+    cells: grid?.cells ?? cells,
+    past: [],
+    future: [],
+    text: typeof from?.text === 'string' ? from.text : text,
+    level: oneOf(['L', 'M', 'Q', 'H'], from?.level, 'M'),
+    mask: oneOf([0, 1, 2, 3, 4, 5, 6, 7], from?.mask, null),
+  };
+}
+let away = place(prefs.learn, 1, new Uint8Array(layout(1).size ** 2), 'HELLO');
 
 export const state = {
-  version: saved?.version ?? 1,
-  cells: saved?.cells ?? layout(1).base.slice(),
+  ...place(prefs, 1, layout(1).base.slice(), ''),
+  mode: 'edit',
+  done: STEPS.filter((id) => prefs.learn?.done?.includes?.(id)),
   rev: 0,
-  past: [],
-  future: [],
-  text: typeof prefs.text === 'string' ? prefs.text : '',
-  level: ['L', 'M', 'Q', 'H'].includes(prefs.level) ? prefs.level : 'M',
-  mask: Number.isInteger(prefs.mask) && prefs.mask >= 0 && prefs.mask < 8 ? prefs.mask : null,
   showSample: prefs.showSample !== false,
   structure: prefs.structure === true,
   depth: [1, 2, 3].includes(prefs.depth) ? prefs.depth : 1,
@@ -37,6 +48,7 @@ export const state = {
   result: null,
   sample: null,
   goal: null,
+  before: null,
 };
 
 export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
@@ -51,7 +63,11 @@ function refresh() {
     s.sample = encode(s.text, { version: s.version, level: s.level, mask: s.mask });
   }
   const gk = s.lesson === null || !s.sample ? '' : `${s.lesson}|${key}`;
-  if (gk !== goalKey) { goalKey = gk; s.goal = gk ? stepGoal(s.sample, s.lesson) : null; }
+  if (gk !== goalKey) {
+    goalKey = gk;
+    s.goal = gk ? stepGoal(s.sample, s.lesson) : null;
+    s.before = gk && s.lesson ? stepGoal(s.sample, s.lesson - 1) : null;
+  }
 }
 
 function save() {
@@ -60,8 +76,10 @@ function save() {
 }
 function saveNow() {
   clearTimeout(saveTimer);
-  const { version, cells, text, level, mask, showSample, structure, depth, lang, theme } = state;
-  try { localStorage.setItem(KEY, JSON.stringify({ grid: pack(version, cells), text, level, mask, showSample, structure, depth, lang, theme })); } catch {
+  const { done, showSample, structure, depth, lang, theme } = state;
+  const kept = ({ version, cells, text, level, mask }) => ({ grid: pack(version, cells), text, level, mask });
+  const [edit, learn] = state.mode === 'edit' ? [state, away] : [away, state];
+  try { localStorage.setItem(KEY, JSON.stringify({ ...kept(edit), learn: { ...kept(learn), done }, showSample, structure, depth, lang, theme })); } catch {
     if (!save.told) { save.told = true; notify('storageFail'); }
   }
 }
@@ -137,7 +155,10 @@ export const undo = () => travel(state.past, state.future);
 export const redo = () => travel(state.future, state.past);
 
 export const emptyGrid = (version) => layout(version).base.slice();
-export const chooseSize = (version) => { if (version !== state.version) replaceGrid(version, emptyGrid(version)); };
+// In the lessons the person draws the patterns too, so a new grid there has none.
+export const chooseSize = (version) => {
+  if (version !== state.version) replaceGrid(version, state.mode === 'learn' ? new Uint8Array(layout(version).size ** 2) : emptyGrid(version));
+};
 export const keepPatterns = () => replaceGrid(state.version, emptyGrid(state.version));
 export const clearAll = () => replaceGrid(state.version, new Uint8Array(state.cells.length));
 export const fillSample = () => { if (state.sample) replaceGrid(state.version, state.sample.matrix.slice()); };
@@ -159,11 +180,36 @@ export function changeSample(patch) {
 export const sampleFits = () => fits(state.text, state.version, state.level);
 export const neededVersion = () => smallestVersion(state.text, state.level);
 
-export function openLesson(step = 0) {
-  state.lesson = step;
-  if (!state.text) changeSample({ text: 'HELLO' }); else changeSample({});
+// The address names the open part of the page: nothing, #learn or #learn=mask.
+export const lessonLink = (step) => `#learn=${STEPS[step]}`;
+function show(mode, lesson) {
+  if (mode !== state.mode) {
+    const back = Object.fromEntries(Object.keys(away).map((k) => [k, state[k]]));
+    Object.assign(state, away, { mode, notice: null });
+    away = back;
+    stroke = null;
+  }
+  Object.assign(state, { lesson, picked: null });
+  changed();
 }
-export const goStep = (step) => set({ lesson: Math.max(0, Math.min(STEPS.length - 1, step)) });
+function go(hash) {
+  if (location.hash !== hash) history.pushState(null, '', location.pathname + location.search + hash);
+  route();
+}
+export const openEditor = () => { if (state.mode !== 'edit') go(''); };
+export const openLessons = () => go('#learn');
+export const openLesson = (step) => go(lessonLink(step));
+export function finishLesson() {
+  const { lesson, done } = state;
+  state.done = STEPS.filter((id, i) => i === lesson || done.includes(id));
+  if (lesson < STEPS.length - 1) openLesson(lesson + 1); else openLessons();
+}
+export function restartLessons() {
+  state.done = [];
+  clearAll();
+  openLesson(0);
+}
+export const missingEarlier = () => (state.goal ? withEarlier(state.before, state.goal, state.cells) : null);
 export function drawStep() {
   const { goal, cells, version } = state;
   const next = cells.slice();
@@ -187,7 +233,10 @@ export function chooseTheme(theme) {
   set({ theme });
 }
 
-function openHash() {
+function route() {
+  const [, learn, id] = location.hash.match(/^#(learn)(?:=(\w+))?$/) ?? [];
+  const step = STEPS.indexOf(id);
+  show(learn ? 'learn' : 'edit', step < 0 ? null : step);
   if (!location.hash.startsWith('#g=')) return;
   const grid = unpack(location.hash.slice(3));
   history.replaceState(null, '', location.pathname + location.search);
@@ -200,6 +249,6 @@ export async function start() {
   changed();
   await chooseLanguage(state.lang);
   chooseTheme(state.theme);
-  openHash();
-  addEventListener('hashchange', openHash);
+  route();
+  addEventListener('hashchange', route);
 }
