@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR code by cells</title>
+  <meta name="description" content="Draw a QR code cell by cell and see at once what it says. Lessons from the basics to the formulas.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="modulepreload" href="vendor/preact-htm.js">
+  <script>
+    try { const { theme } = JSON.parse(localStorage.getItem('qr-cells')) ?? {}; if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme; } catch {}
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>This page needs JavaScript.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
